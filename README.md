@@ -2,10 +2,13 @@
 
 Speech recognition built on state space models (SSMs): neural networks that read audio step by step while carrying a fixed-size memory, their state, which keeps them efficient on long recordings. Two tasks and three models, written in PyTorch and trained from scratch in Google Colab on a T4 GPU, without any pretrained speech model.
 
-| Task | Input → output | Model | Result on speakers not heard in training |
-|---|---|---|---|
-| 🎙️ Keyword spotting | 1 second of audio → one of 35 words | S4D (1.21M parameters) and a Mamba-2-style SSM (1.33M), compared side by side | 95.5% (S4D) and 96.3% (Mamba-2-style) of 11,005 test recordings recognized correctly |
-| 📝 Speech to text | English speech → text, letter by letter | Mamba-2-style SSM (6.92M parameters), trained on 100 hours of speech | 7.9% character error rate and 24.9% word error rate on 2,620 LibriSpeech test recordings |
+| Task | Input → output | Model | Parameters | Test result |
+|---|---|---|---|---|
+| 🎙️ Keyword spotting | 1 second of audio → 1 of 35 words | S4D | 1.21M | 95.5% accuracy |
+| | | Mamba-2-style SSM | 1.33M | 96.3% accuracy |
+| 📝 Speech to text | English speech → text | Mamba-2-style SSM | 6.92M | 7.9% CER, 24.9% WER |
+
+All results are on speakers not heard in training: 11,005 Speech Commands recordings and 2,620 LibriSpeech recordings. CER and WER are the character and word error rates; lower is better.
 
 The two SSMs differ in one main way:
 
@@ -24,8 +27,8 @@ The two SSMs differ in one main way:
 
 | File | What it is |
 |---|---|
-| 📓&nbsp;`keyword_spotting.ipynb` | Colab notebook: trains and compares the two keyword models, with the outputs of a T4 run |
-| 📓&nbsp;`speech_to_text.ipynb` | Colab notebook: trains the speech-to-text model, with the outputs of a T4 run |
+| 📓&nbsp;`keyword_spotting.ipynb` | Colab notebook: trains and compares the two keyword models, with the outputs of a T4 GPU run |
+| 📓&nbsp;`speech_to_text.ipynb` | Colab notebook: trains the speech-to-text model, with the outputs of a T4 GPU run |
 | 📘&nbsp;`DETAILS.md` | How the models, the training, the measurements and the app work |
 | 🖥️&nbsp;`app.py` | A Streamlit app to try the trained models on your own computer, with your microphone or WAV files |
 | 🧩&nbsp;`ssm_speech.py` | The models, audio features and error rates, shared by both notebooks and the app |
@@ -41,7 +44,7 @@ The datasets are downloaded at run time. The trained models are published on Hug
 2. ⚙️ Choose *Runtime → Change runtime type → T4 GPU*.
 3. ▶️ Choose *Runtime → Run all*. Select `QUICK_CHECK` in the Settings cell first for a test of every cell in a few minutes, with poor results.
 
-⏱️ Measured on a T4:
+⏱️ Measured on a T4 GPU:
 
 | Notebook | Dataset | Training time |
 |---|---|---|
@@ -54,7 +57,7 @@ Downloading and loading the data took about 1 minute for Speech Commands and 6 m
 
 ## 🖥️ Use the app
 
-The app runs the trained models on your own computer, on a CPU or a GPU. Record from your microphone or upload a WAV file.
+The app runs the trained models on your own computer; no GPU is needed. Record from your microphone or upload a WAV file.
 
 | Capability | What it shows |
 |---|---|
@@ -79,13 +82,13 @@ The app runs the trained models on your own computer, on a CPU or a GPU. Record 
 
 The 35 words are the digits *zero* to *nine*, the commands *yes*, *no*, *up*, *down*, *left*, *right*, *on*, *off*, *stop*, *go*, *forward*, *backward*, *follow* and *learn*, and 11 other words such as *bed*, *bird*, *cat*, *dog*, *happy*, *house*, *tree*, *visual* and *wow*.
 
-⏱️ On a laptop CPU, recognizing one word took 122 milliseconds with S4D and 30 milliseconds with the Mamba-2-style SSM. Transcription took about 10 milliseconds per second of speech.
+⏱️ On an ordinary laptop, recognizing one word took 122 milliseconds with S4D and 30 milliseconds with the Mamba-2-style SSM. Transcription took about 10 milliseconds per second of speech.
 
 ## 📊 Results
 
 **Keyword spotting.** Measured on the official test set of Speech Commands v0.02: 11,005 recordings by speakers who are not in the training set. With 35 words, guessing would be right about 3% of the time.
 
-| Model | Parameters | Test accuracy | Training on a T4 | One word on a laptop CPU |
+| Model | Parameters | Test accuracy | Training on a T4 GPU | One word on a laptop |
 |---|---|---|---|---|
 | S4D | 1.21M | 95.5% | 44.6 min | 122 ms |
 | Mamba-2-style SSM | 1.33M | 96.3% | 82.6 min | 30 ms |
@@ -98,7 +101,7 @@ The Mamba-2-style SSM learned faster at first and ended 0.8 points ahead, but to
 |---|---|
 | Character error rate (CER) | 7.9% |
 | Word error rate (WER) | 24.9% |
-| Training on a T4 | 99.9 min (15 epochs over 100.7 hours of speech) |
+| Training on a T4 GPU | 99.9 min (15 epochs over 100.7 hours of speech) |
 
 The error rate is the number of letters (or words) that must be added, removed or changed to turn the transcription into the correct text, divided by the length of the correct text. Lower is better. Most remaining errors are spellings that sound right, as in this test recording:
 

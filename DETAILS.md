@@ -10,13 +10,26 @@ recording → spectrogram → neural network of SSM layers → scores → word o
 
 1. 🎛️ **Sound becomes a picture.** The recording is turned into a spectrogram: 100 snapshots per second, each showing how much energy the sound has at each pitch. Different speech sounds leave different patterns, much like fingerprints.
 2. 🔁 **SSM layers read the picture in order.** The neural network is a stack of layers, each holding numbers learned in training. Its core layers are state space models: they move through the snapshots one by one and keep a running summary, the state, of what they have heard so far. Reading forward and backward lets every moment use what comes before and after it.
-3. 🎯 **Mamba chooses what to remember.** S4D updates its summary the same way at every step. The Mamba-2-style SSM decides at each step, from the sound itself, how much to keep and how much to take in, so it can hold on through a pause and react at the start of a new sound.
+3. 🎚️ **Mamba chooses what to remember.** S4D updates its summary the same way at every step. The Mamba-2-style SSM decides at each step, from the sound itself, how much to keep and how much to take in, so it can hold on through a pause and react at the start of a new sound.
 4. 🏁 **Scores become an answer.** For keyword spotting, the network gives one score per word for the whole second, and the highest score wins. For speech to text, it gives a score for every letter at every 40 ms step, and the most likely letters, joined together, become the text.
 5. 📚 **The network learns from examples.** Nobody writes rules for which sound is which letter. Training shows the network tens of thousands of recordings with their correct answers, and after each batch adjusts its numbers slightly so the correct answer becomes more likely. Over many passes through the data, it learns which sound patterns belong to which words and letters.
 
-The sections below explain each step in more detail.
+The sections below follow the same five steps, then cover how the results are measured, the app and the scope.
 
-## 🔁 What a state space model does
+## 🎛️ Step 1: Sound becomes a picture
+
+Both tasks start from a log-mel spectrogram, a picture of how much energy the sound has at each pitch over time:
+
+- The audio is converted to 16,000 samples per second, in mono.
+- Every 10 milliseconds, the last 25 milliseconds of sound are split into frequencies (40 bands for keyword spotting, 80 for speech to text).
+- The bands are spaced on the mel scale, which follows how people hear pitch: finer at low pitches, coarser at high ones.
+- The energies are put on a logarithmic scale, like decibels, and each band is normalized per recording, so loudness and microphone matter less.
+
+The features are computed for each recording on its own. ✅ Checked in testing: neither SSM block changes its output for a clip when it is batched with longer clips (difference below 10⁻⁶).
+
+## 🔁 Step 2: SSM layers read the picture in order
+
+### What a state space model does
 
 An SSM layer reads the audio one step at a time, one step per 10 ms (keyword spotting) or 40 ms (speech to text), and carries a hidden state *h* from step to step. At each step, the state partly decays, takes in the new input *x*, and produces the output *y*:
 
@@ -25,9 +38,26 @@ h(t) = a(t) · h(t−1) + b(t) · x(t)        a(t) between 0 and 1: how much of 
 y(t) = c(t) · h(t)
 ```
 
-States whose *a* is close to 1 remember across the whole recording; smaller values follow only the last few steps. Both models stack several such layers, so deeper layers combine short sound patterns into whole words. The two SSMs differ in where *a*, *b* and *c* come from: fixed after training in S4D, computed from the input at every step in Mamba-2.
+States whose *a* is close to 1 remember across the whole recording; smaller values follow only the last few steps. The two SSMs differ in where *a*, *b* and *c* come from: fixed after training in S4D (below), computed from the input at every step in Mamba-2 (Step 3).
 
-## ⚖️ SSMs and transformers in brief
+### How the layers are stacked
+
+Each SSM layer sits inside a block, and the blocks are stacked, so deeper layers combine short sound patterns into whole words. Every SSM reads the recording forward and backward, so every step can use both what came before and what comes after.
+
+- **Keyword spotting:** spectrogram → a linear layer to the model width → 6 SSM blocks. The widths are chosen so the two models are about the same size: 256 channels for S4D (1.21M parameters) and 128 for the Mamba-2-style SSM (1.33M parameters).
+- **Speech to text:** spectrogram → two convolutions, each halving the number of steps, which turn 100 snapshots per second into 25 steps per second (one every 40 milliseconds) → 8 Mamba-2-style blocks, 256 channels wide. 6.92M parameters in total.
+
+### S4D: the same update at every step
+
+In S4D (Gu et al., 2022), *a*, *b* and *c* are learned during training but are the same for every input and every step. Each channel of the network has its own 64 states, each fading at its own rate: some forget within a few steps, others remember across the whole clip.
+
+Because the rules never change, the layer's response can be worked out in advance as one fixed filter and applied to the whole clip at once, as a convolution, instead of stepping through it.
+
+✅ Checked in testing: this gives the same output as a step-by-step version of the same equations (largest difference 2 × 10⁻⁷).
+
+Each S4D block normalizes its input, runs S4D forward and backward over time, mixes the channels, and adds the result back to its input.
+
+### SSMs and transformers in brief
 
 Both are neural network layers that let each point in a sequence use information from other points. They differ in how:
 
@@ -40,19 +70,7 @@ Both are neural network layers that let each point in a sequence use information
 | **Weaknesses** | Costly for very long inputs | Recalling one specific earlier item exactly is harder, which is why many recent models mix in a few attention layers |
 | **Typical use today** | Most language, vision and speech models | Hybrid language models (such as Jamba, Granite 4.0 and Nemotron-H), real-time speech, long DNA sequences |
 
-In this repository, both SSMs read each clip forward and backward, so every step can use both what came before and what comes after.
-
-## 🌊 S4D: fixed dynamics, computed as one convolution
-
-In S4D (Gu et al., 2022), *a*, *b* and *c* are learned during training but are the same for every input and every step. Each channel of the network has its own 64 states, each fading at its own rate: some forget within a few steps, others remember across the whole clip.
-
-Because the rules never change, the layer's response can be worked out in advance as one fixed filter and applied to the whole clip at once, as a convolution, instead of stepping through it.
-
-✅ Checked in testing: this gives the same output as a step-by-step version of the same equations (largest difference 2 × 10⁻⁷).
-
-Each S4D block normalizes its input, runs S4D forward and backward over time, mixes the channels, and adds the result back to its input.
-
-## 🎯 The Mamba-2-style SSM: selective dynamics, computed in chunks
+## 🎚️ Step 3: Mamba chooses what to remember
 
 In Mamba-2 (Dao and Gu, 2024), *a*, *b* and *c* are computed from the input at every step. This is what *selective* means: the layer can, for example, keep its state almost unchanged through a pause and take in a lot at the start of a word.
 
@@ -68,34 +86,34 @@ Because *a* changes at every step, the layer cannot be one fixed filter like S4D
 
 The code is written from the paper in plain PyTorch, without the official `mamba-ssm` package, whose custom GPU code is faster but hard to install on Colab.
 
-## 🎛️ From sound to features
+## 🏁 Step 4: Scores become an answer
 
-Both tasks start from a log-mel spectrogram, a picture of how much energy the sound has at each pitch over time:
+**Keyword spotting.** After the last block, the network averages its output over the whole second and gives one score for each of the 35 words. The word with the highest score is the answer.
 
-- The audio is converted to 16,000 samples per second, in mono.
-- Every 10 milliseconds, the last 25 milliseconds of sound are split into frequencies (40 bands for keyword spotting, 80 for speech to text).
-- The bands are spaced on the mel scale, which follows how people hear pitch: finer at low pitches, coarser at high ones.
-- The energies are put on a logarithmic scale, like decibels, and each band is normalized per recording, so loudness and microphone matter less.
+**Speech to text.** A final layer gives, for every 40-millisecond step, a score for each of 28 characters (the letters a to z, space and apostrophe) and for *blank*, meaning "no new character here". To read out a transcription, the model takes the most likely symbol at each step, merges repeats and removes the blanks:
 
-The features are computed for each recording on its own. ✅ Checked in testing: neither SSM block changes its output for a clip when it is batched with longer clips (difference below 10⁻⁶).
+```
+steps:   h h _ e _ l l _ l o o _      (_ = blank)
+result:  hello
+```
 
-## 🎙️ Keyword spotting
+The blank between the two *l*s keeps them apart, so *hello* does not collapse to *helo*.
+
+## 📚 Step 5: The network learns from examples
+
+Training repeats one cycle: the network answers a batch of recordings, its answers are compared with the correct ones, and all its numbers are adjusted slightly so that the correct answers become more likely. One pass over all the training recordings is an epoch. The learning rate, the size of each adjustment, rises at first and then falls over the run. After every epoch the model is checked on validation recordings, which are never used for training, and the epoch that does best there is kept.
+
+### Keyword spotting
 
 **Data.** Speech Commands v0.02 (Warden, 2018): 105,829 one-second recordings of 35 words by 2,618 speakers. The dataset's official lists put each speaker in only one of the training (84,843 recordings), validation (9,981) and test (11,005) sets.
 
-**Models.** Both models have the same layout: features → a linear layer to the model width → 6 SSM blocks → average over the whole second → one score for each of the 35 words. The widths are chosen so the two models are about the same size: 256 channels for S4D (1.21M parameters) and 128 for the Mamba-2-style SSM (1.33M parameters).
-
-**Training.** 25 epochs (passes over the training set) for each model, in batches of 256 recordings. To make the models robust, each training recording is changed at random every time it is used:
+**Training.** 25 epochs for each model, in batches of 256 recordings, keeping the epoch with the best validation accuracy. To make the models robust, each training recording is changed at random every time it is used:
 
 - shifted by up to 0.1 seconds earlier or later;
 - mixed, 80% of the time, with background noise from the dataset's own recordings: running water, washing dishes, an exercise bike, a cat meowing, and white and pink noise;
 - partly blanked out with SpecAugment (Park et al., 2019): two random stretches of time and two random bands of pitch are set to zero.
 
-The learning rate rises at first and then falls over the run, and the model from the epoch with the best validation accuracy is kept.
-
-**Result.** The share of test recordings whose highest-scoring word is the correct one.
-
-## 📝 Speech to text
+### Speech to text
 
 **Data.** LibriSpeech (Panayotov et al., 2015), English read from public-domain audiobooks:
 
@@ -107,24 +125,15 @@ The learning rate rises at first and then falls over the run, and the model from
 
 No speaker appears in more than one part; the notebook checks this before training.
 
-**Model.** 6.92M parameters:
+**CTC training.** The transcripts say which letters a recording contains, but not when each one is spoken. CTC (connectionist temporal classification, Graves et al., 2006) solves this: it adds up the probability of every way the letters could be spread over the steps, with blanks in between, and training raises that total. No timing labels are needed.
 
-1. Two convolutions, each halving the number of steps, turn 100 feature frames per second into 25 steps per second (one every 40 milliseconds).
-2. 8 Mamba-2-style blocks, 256 channels wide, read the sequence forward and backward.
-3. A final layer gives, for every 40-millisecond step, a score for each of 28 characters (the letters a to z, space and apostrophe) and for *blank*, meaning "no new character here".
-
-**CTC training.** The transcripts say which letters a recording contains, but not when each one is spoken. CTC (connectionist temporal classification, Graves et al., 2006) solves this: it adds up the probability of every way the letters could be spread over the steps, with blanks in between, and training raises that total. To read out a transcription, the model takes the most likely symbol at each step, merges repeats and removes the blanks:
-
-```
-steps:   h h _ e _ l l _ l o o _      (_ = blank)
-result:  hello
-```
-
-The blank between the two *l*s keeps them apart, so *hello* does not collapse to *helo*.
-
-**Training.** 15 epochs. Recordings of similar length are batched together, about 240 seconds of audio per batch, so little of each batch is padding. Each batch is sped up or slowed down by up to 10%, and SpecAugment blanks out up to two stretches of time and two bands of pitch. The model from the epoch with the lowest character error rate on the 500 validation recordings is kept.
+**Training.** 15 epochs, keeping the epoch with the lowest character error rate on the 500 validation recordings. Recordings of similar length are batched together, about 240 seconds of audio per batch, so little of each batch is padding. Each batch is sped up or slowed down by up to 10%, and SpecAugment blanks out up to two stretches of time and two bands of pitch.
 
 **Memory.** 100 hours of audio would need about 11.6 GB of memory as raw sound, more than a free Colab runtime has. The notebook keeps only the spectrograms, stored compactly as 16-bit numbers: 6.4 GB, moved to the GPU one batch at a time.
+
+### Saving progress
+
+Both notebooks save everything needed to continue after every epoch: the model, the optimizer, the learning-rate schedule and, for keyword spotting, the state of the random number generators. The file goes to Google Drive when it is connected. After a disconnect, *Run all* loads the data again and continues after the last finished epoch. A resumed run gives the same results as an uninterrupted one; this was checked by stopping a short run partway and comparing it with an uninterrupted run.
 
 ## 📏 How the results are measured
 
@@ -136,10 +145,6 @@ For example, if the correct text is *the cat sat* and the model writes *the cad 
 
 Both test sets contain clean, carefully spoken recordings, so these results are best-case figures. Recordings made with a laptop microphone, casual speech and accents unlike those in the training data produce more errors; the README gives an example.
 
-## 💾 Saving progress
-
-Both notebooks save everything needed to continue after every epoch: the model, the optimizer, the learning-rate schedule and, for keyword spotting, the state of the random number generators. The file goes to Google Drive when it is connected. After a disconnect, *Run all* loads the data again and continues after the last finished epoch. A resumed run gives the same results as an uninterrupted one; this was checked by stopping a short run partway and comparing it with an uninterrupted run.
-
 ## 🖥️ The app
 
 The app (`app.py`) loads the trained models from `weights/` and runs them on your computer. It is reachable only from your own computer (address 127.0.0.1); recordings are not sent anywhere.
@@ -149,7 +154,7 @@ The app (`app.py`) loads the trained models from `weights/` and runs them on you
 
 ![The app's speech-to-text tab with an uploaded recording and its transcription](assets/app_speech_to_text.png)
 
-📷 The app on a laptop CPU, transcribing a 6.6-second LibriSpeech test-clean recording (672-122797-0057) by a speaker not heard in training. The transcription matches the correct text word for word.
+📷 The app on a laptop, transcribing a 6.6-second LibriSpeech test-clean recording (672-122797-0057) by a speaker not heard in training. The transcription matches the correct text word for word.
 
 ## 🎯 Scope
 
