@@ -1,6 +1,6 @@
 # 🎙️ State Space Models for Speech: Keyword Spotting and Speech to Text
 
-Speech recognition built on state space models (SSMs): neural networks that read audio step by step while carrying a fixed-size memory, their state, which keeps them efficient on long recordings. Two tasks and three models, written in PyTorch and trained from scratch in Google Colab on a T4 GPU, without any pretrained speech model.
+Speech recognition with state space models (SSMs): neural networks that read audio step by step while carrying a fixed-size memory, their state. Three models, written in PyTorch and trained from scratch on a free Colab T4 GPU, with no pretrained speech model.
 
 | Task | Input → output | Model | Parameters | Test result |
 |---|---|---|---|---|
@@ -8,140 +8,119 @@ Speech recognition built on state space models (SSMs): neural networks that read
 | | | Mamba-2-style SSM | 1.33M | 96.3% accuracy |
 | 📝 Speech to text | English speech → text | Mamba-2-style SSM | 6.92M | 7.9% CER, 24.9% WER |
 
-All results are on speakers not heard in training: 11,005 Speech Commands recordings and 2,620 LibriSpeech recordings. CER and WER are the character and word error rates; lower is better.
+Results are on speakers not heard in training: 11,005 Speech Commands and 2,620 LibriSpeech recordings. CER and WER are the character and word error rates; lower is better.
 
-The two SSMs differ in one main way:
+**How the two SSMs differ**
 
-- **S4D** (Gu et al., 2022) updates its state the same way at every step, whatever the input. This lets it process a whole recording at once, as a single filter.
-- **The Mamba-2-style SSM** (Dao and Gu, 2024) is *selective*: it decides from the input at every step how much to keep and how much to take in, so it can hold its state through silence and react at the start of a word.
+- **S4D** (Gu et al., 2022) updates its state the same way at every step, so it can process a whole recording at once.
+- **The Mamba-2-style SSM** (Dao and Gu, 2024) decides at every step, from the sound itself, what to keep and what to take in. It follows the Mamba-2 paper but is written from scratch, without the `mamba-ssm` package, and is checked against a step-by-step version of its equations.
 
-> 🌱 NOTE: "Mamba-2-style" means the model follows the Mamba-2 paper but is written from scratch in PyTorch, rather than using the official `mamba-ssm` package, which is hard to install on Colab. Its output is checked against a step-by-step version of the same equations (see [DETAILS.md](DETAILS.md)).
+📘 [DETAILS.md](DETAILS.md) explains how everything works, step by step. 🤗 The trained models are on [Hugging Face](https://huggingface.co/laurelthejas/state-space-models-speech-recognition).
 
-> ☁️ Google Colab provides the GPU. Google Drive, if connected, keeps a copy of the trained models and of the training progress.
+## 🖥️ Try the app
 
-> 📘 [DETAILS.md](DETAILS.md) explains how the models work, how they are trained and how the results are measured.
+The app runs the trained models on your own computer; no GPU is needed. Record with your microphone or upload a WAV file.
 
-> 🤗 The trained models are on Hugging Face: [laurelthejas/state-space-models-speech-recognition](https://huggingface.co/laurelthejas/state-space-models-speech-recognition), in safetensors format.
+- 🎙️ **Keyword spotting:** say one or more of the 35 words with a short pause between them. Both models answer for each word.
+- 📝 **Speech to text:** transcribes up to 30 seconds of English speech.
 
-## 📁 Files
+```
+git clone https://github.com/laurelthejas/state-space-models-speech-recognition.git
+cd state-space-models-speech-recognition
+python -m venv .venv
+.venv\Scripts\activate          (macOS or Linux: source .venv/bin/activate)
+pip install -r requirements.txt huggingface_hub
+hf download laurelthejas/state-space-models-speech-recognition keyword_s4d.safetensors keyword_mamba2.safetensors speech_to_text.safetensors config.json --local-dir weights
+streamlit run app.py
+```
 
-| File | What it is |
-|---|---|
-| 📓&nbsp;`keyword_spotting.ipynb` | Colab notebook: trains and compares the two keyword models, with the outputs of a T4 GPU run |
-| 📓&nbsp;`speech_to_text.ipynb` | Colab notebook: trains the speech-to-text model, with the outputs of a T4 GPU run |
-| 📘&nbsp;`DETAILS.md` | How the models, the training, the measurements and the app work |
-| 🖥️&nbsp;`app.py` | A Streamlit app to try the trained models on your own computer, with your microphone or WAV files |
-| 🧩&nbsp;`ssm_speech.py` | The models, audio features and error rates, shared by both notebooks and the app |
-| 📦&nbsp;`requirements.txt` | The libraries the app needs |
-| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from your own computer |
-| 🖼️&nbsp;`assets/` | A screenshot of the app for DETAILS.md |
-
-The datasets are downloaded at run time. The trained models are published on Hugging Face rather than stored in this repository; the notebooks save the models they train to Colab and Google Drive.
-
-## 🚀 Run it
-
-1. 📓 Open [Google Colab](https://colab.research.google.com), choose *File → Upload notebook* and pick one of the two notebooks.
-2. ⚙️ Choose *Runtime → Change runtime type → T4 GPU*.
-3. ▶️ Choose *Runtime → Run all*. Select `QUICK_CHECK` in the Settings cell first for a test of every cell in a few minutes, with poor results.
-
-⏱️ Measured on a T4 GPU:
-
-| Notebook | Dataset | Training time |
-|---|---|---|
-| `keyword_spotting.ipynb` | Speech Commands (2.4 GB) | About 2 hours 10 minutes for both models (25 epochs each) |
-| `speech_to_text.ipynb` | LibriSpeech (7.1 GB) | About 1 hour 40 minutes (15 epochs) |
-
-Downloading and loading the data took about 1 minute for Speech Commands and 6 minutes for LibriSpeech.
-
-💾 Both notebooks save their progress after every epoch. If Colab disconnects, reconnect and choose *Run all* again: training continues after the last finished epoch.
-
-## 🖥️ Use the app
-
-The app runs the trained models on your own computer; no GPU is needed. Record from your microphone or upload a WAV file.
-
-| Capability | What it shows |
-|---|---|
-| 🎙️ Keyword spotting | The word each model heard, with its confidence. Say one or more of the 35 words with a short pause between them: the app finds each word and both models answer for each one |
-| 📝 Speech to text | The transcription of up to 30 seconds of English speech |
-
-1. 📥 Get the code and install the libraries:
-   ```
-   git clone https://github.com/laurelthejas/state-space-models-speech-recognition.git
-   cd state-space-models-speech-recognition
-   python -m venv .venv
-   .venv\Scripts\activate          (macOS or Linux: source .venv/bin/activate)
-   pip install -r requirements.txt
-   ```
-2. 💾 Download the trained models from [Hugging Face](https://huggingface.co/laurelthejas/state-space-models-speech-recognition) into the `weights/` folder, which is ignored by git:
-   ```
-   pip install huggingface_hub
-   hf download laurelthejas/state-space-models-speech-recognition keyword_s4d.safetensors keyword_mamba2.safetensors speech_to_text.safetensors config.json --local-dir weights
-   ```
-   Models you train yourself also work: save `keyword_ssm.pt` and `speech_to_text_ssm.pt` from `MyDrive/ssm_speech/` in Google Drive to `weights/`, and the app uses them instead.
-3. ▶️ Run `streamlit run app.py` and open http://127.0.0.1:8504 in a browser such as Edge or Chrome. Allow microphone access when the browser asks. Editor previews, such as the one in VS Code, cannot use the microphone.
+Then open http://127.0.0.1:8504 in a browser such as Edge or Chrome, and allow microphone access when asked. Editor previews, such as the one in VS Code, cannot use the microphone. Models you train yourself also work: put `keyword_ssm.pt` and `speech_to_text_ssm.pt` in `weights/`.
 
 The 35 words are the digits *zero* to *nine*, the commands *yes*, *no*, *up*, *down*, *left*, *right*, *on*, *off*, *stop*, *go*, *forward*, *backward*, *follow* and *learn*, and 11 other words such as *bed*, *bird*, *cat*, *dog*, *happy*, *house*, *tree*, *visual* and *wow*.
 
-⏱️ On an ordinary laptop, recognizing one word took 122 milliseconds with S4D and 30 milliseconds with the Mamba-2-style SSM. Transcription took about 10 milliseconds per second of speech.
+⏱️ On an ordinary laptop, one word takes 122 ms with S4D and 30 ms with the Mamba-2-style SSM, and transcription about 10 ms per second of speech.
+
+## 📓 Train the models
+
+1. Open [Google Colab](https://colab.research.google.com), choose *File → Upload notebook* and pick a notebook.
+2. Choose *Runtime → Change runtime type → T4 GPU*.
+3. Choose *Runtime → Run all*. For a quick test of every cell first, select `QUICK_CHECK` in the Settings cell.
+
+| Notebook | Dataset | Training time on a T4 GPU |
+|---|---|---|
+| `keyword_spotting.ipynb` | Speech Commands (2.4 GB) | About 2 h 10 min for both models, 25 epochs each |
+| `speech_to_text.ipynb` | LibriSpeech (7.1 GB) | About 1 h 40 min, 15 epochs |
+
+Downloading and loading the data adds about 1 minute for Speech Commands and 6 minutes for LibriSpeech. Progress is saved after every epoch, to Google Drive when connected; after a disconnect, *Run all* continues where training stopped.
 
 ## 📊 Results
 
-**Keyword spotting.** Measured on the official test set of Speech Commands v0.02: 11,005 recordings by speakers who are not in the training set. With 35 words, guessing would be right about 3% of the time.
+**Keyword spotting:** the official Speech Commands v0.02 test set, 11,005 recordings. Guessing would be right about 3% of the time.
 
 | Model | Parameters | Test accuracy | Training on a T4 GPU | One word on a laptop |
 |---|---|---|---|---|
 | S4D | 1.21M | 95.5% | 44.6 min | 122 ms |
 | Mamba-2-style SSM | 1.33M | 96.3% | 82.6 min | 30 ms |
 
-The Mamba-2-style SSM learned faster at first and ended 0.8 points ahead, but took almost twice as long to train. Its most frequent mistakes are between similar-sounding words: *tree* heard as *three* (14 times), *up* as *off* (9), *forward* as *four* (8) and *learn* as *left* (8).
+The Mamba-2-style SSM learned faster and ended 0.8 points ahead, but took almost twice as long to train. Its most frequent mistakes are similar-sounding words: *tree* as *three*, *up* as *off*, *forward* as *four* and *learn* as *left*.
 
-**Speech to text.** Measured on LibriSpeech test-clean: 2,620 recordings (5.4 hours) by 40 speakers who are not in the training set.
+**Speech to text:** LibriSpeech test-clean, 2,620 recordings (5.4 hours) by 40 speakers. Trained for 99.9 minutes on 100.7 hours of speech.
 
-| Measurement | Result |
+| Character error rate | Word error rate |
 |---|---|
-| Character error rate (CER) | 7.9% |
-| Word error rate (WER) | 24.9% |
-| Training on a T4 GPU | 99.9 min (15 epochs over 100.7 hours of speech) |
+| 7.9% | 24.9% |
 
-The error rate is the number of letters (or words) that must be added, removed or changed to turn the transcription into the correct text, divided by the length of the correct text. Lower is better. Most remaining errors are spellings that sound right, as in this test recording:
+Most remaining errors are spellings that sound right:
 
 ```
 correct:     to the fervent latter day saint a temple is not simply a church building
 transcribed: to the fervant latterday saint at temple is not simbly a church building
 ```
 
-**In everyday use.** The test sets are clean, carefully read recordings, so the numbers above are best-case figures. Speaking into a laptop microphone in the app gives a more practical picture:
-
-- 🎙️ Keyword spotting works well when the words are spoken clearly with short pauses between them, but noise or a word outside the 35 is still answered with one of the 35 words.
-- 📝 Speech to text is noticeably less accurate on casual speech, unfamiliar accents and laptop microphones, and usually produces readable but misspelled text. For example, a quick greeting, *good morning everyone*, recorded on a laptop came out as *s good moning yevreryon*. Spelling correction with a word list or a language model, training with background noise, and more varied training data (such as the 360-hour LibriSpeech set) would each help.
+**In everyday use:** the test recordings are clean and carefully read, so these are best-case figures. Keyword spotting works well when words are spoken clearly with short pauses. Speech to text on a laptop microphone gives readable but misspelled text: a quick *good morning everyone* came out as *s good moning yevreryon*.
 
 ## 🎯 Scope and limitations
 
-This project is a from-scratch study of state space models for speech: two SSM designs built from their papers, checked against step-by-step versions of their equations, trained from random weights in under four hours on one free GPU, and compared on speakers they have never heard, with every result measured and reproducible. Training saves its progress every epoch and resumes exactly after an interruption. Within that budget the results hold up well: the speech-to-text model reaches a 7.9% character error rate with under one fifth of the parameters of the smallest Whisper model and less than 0.02% of Whisper's training data.
+This project is a from-scratch study of SSMs for speech: two designs built from their papers, checked against step-by-step versions of their equations, trained in under four hours on a free GPU, and measured on unseen speakers. Training saves its progress every epoch and resumes exactly after an interruption. The speech-to-text model reaches a 7.9% character error rate with under one fifth of the parameters of the smallest Whisper model and less than 0.02% of Whisper's training data.
 
-The models are deliberately compact, not general-purpose speech recognizers trained at large scale, and the differences are worth knowing:
+The models are deliberately compact, not general-purpose recognizers trained at large scale:
 
-| | This project | Large-scale general-purpose systems |
+| | This project | Large-scale systems such as Whisper |
 |---|---|---|
-| 📚 Training data | 100.7 hours of read audiobooks by 251 speakers | Far larger and more varied: Whisper (Radford et al., 2023) learned from 680,000 hours covering many speakers, accents, languages, microphones and noise conditions |
-| 🧠 Model size | 6.92M parameters for speech to text | From tens of millions to over a billion parameters (Whisper: 39M to 1.55B) |
-| ✍️ Spelling | Letter by letter, with no dictionary or language model | A learned vocabulary and language model correct most misspellings |
-| 🔤 Output | Lowercase letters, spaces and apostrophes | Punctuation, capital letters and numbers |
-| 🎙️ Keyword spotting | Always answers with one of the 35 words | Wake-word systems also reject other words and background noise |
-| ⏱️ Timing | Reads each recording forward and backward, so it answers after the recording ends | Many systems transcribe while you speak |
+| 📚 Training data | 100.7 hours of read audiobooks, 251 speakers | 680,000 hours with many voices, accents, languages and microphones |
+| 🧠 Model size | 6.92M parameters | 39M to 1.55B parameters |
+| ✍️ Spelling | Letter by letter, no language model | A language model corrects most misspellings |
+| 🔤 Output | Lowercase letters | Punctuation, capital letters and numbers |
+| 🎙️ Other words | Keyword models always pick one of the 35 words | Wake-word systems reject other words and noise |
+| ⏱️ Timing | Answers after the recording ends | Many transcribe while you speak |
 
-The scope follows from deliberate choices:
+These follow from deliberate choices:
 
-- 🖥️ **Compute:** everything trains on one free Colab T4 GPU, so anyone can reproduce every result at no cost.
-- 📚 **Data:** speech to text uses the 100-hour part of LibriSpeech's 960 hours, sized to the free runtime's 12.7 GB of memory and to train in under two hours.
-- 💬 **Language understanding:** no language model is added, so the results show what the SSM itself learned from sound. It maps sounds to letters without knowing words or meaning, which is why similar-sounding words can be confused.
-- 🌍 **Language:** English only, read aloud from audiobooks.
+- 🖥️ **Compute:** one free Colab T4 GPU, so anyone can reproduce every result at no cost.
+- 📚 **Data:** the 100-hour part of LibriSpeech's 960 hours, sized to the free runtime's 12.7 GB of memory.
+- 💬 **No language model:** the results show what the SSM learned from sound alone, which is why similar-sounding words can be confused.
+- 🌍 **Language:** English read aloud from audiobooks.
 
-For applications that need dependable transcription across many voices, accents and recording conditions, an established system such as Whisper or a cloud speech service is the right tool. This repository serves a different purpose: a transparent, verified and measured implementation of SSMs for speech that others can study, reproduce and build on.
+For dependable transcription in real applications, an established system such as Whisper or a cloud speech service is the right tool. This repository is a transparent, verified and measured implementation of SSMs for speech that others can study, reproduce and build on.
+
+## 📁 Files
+
+| File | What it is |
+|---|---|
+| 📓&nbsp;`keyword_spotting.ipynb` | Colab notebook that trains and compares the two keyword models, with the outputs of a T4 GPU run |
+| 📓&nbsp;`speech_to_text.ipynb` | Colab notebook that trains the speech-to-text model, with the outputs of a T4 GPU run |
+| 📘&nbsp;`DETAILS.md` | How the models, the training, the measurements and the app work |
+| 🖥️&nbsp;`app.py` | The Streamlit app |
+| 🧩&nbsp;`ssm_speech.py` | The models, audio features and error rates, shared by the notebooks and the app |
+| 📦&nbsp;`requirements.txt` | The libraries the app needs |
+| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from your own computer |
+| 🖼️&nbsp;`assets/` | A screenshot of the app for DETAILS.md |
+
+The datasets are downloaded at run time, and the trained models are on Hugging Face, so neither is stored in this repository.
 
 ## ⚖️ License
 
-MIT: see [LICENSE](LICENSE). [Speech Commands v0.02](https://arxiv.org/abs/1804.03209) by Pete Warden (Warden, 2018) and [LibriSpeech](https://www.openslr.org/12) by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur (Panayotov et al., 2015) are both released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are downloaded at run time, LibriSpeech from a [Hugging Face copy](https://huggingface.co/datasets/k2-fsa/LibriSpeech) of the original files with [OpenSLR](https://www.openslr.org/12) as the fallback, and are not stored in this repository; the app screenshot in DETAILS.md shows the transcription of one LibriSpeech test recording. PyTorch, NumPy, SciPy, matplotlib, soundfile and Streamlit keep their own licenses.
+MIT: see [LICENSE](LICENSE). Both datasets are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): [Speech Commands v0.02](https://arxiv.org/abs/1804.03209) by Pete Warden (Warden, 2018), and [LibriSpeech](https://www.openslr.org/12) by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur (Panayotov et al., 2015). They are downloaded at run time, LibriSpeech from a [Hugging Face copy](https://huggingface.co/datasets/k2-fsa/LibriSpeech) with [OpenSLR](https://www.openslr.org/12) as the fallback. The screenshot in DETAILS.md shows the transcription of one LibriSpeech test recording. PyTorch, NumPy, SciPy, matplotlib, soundfile and Streamlit keep their own licenses.
 
 ## 📚 References
 
