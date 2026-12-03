@@ -1,0 +1,12 @@
+[server]
+# Only this computer can reach the app. It has no login, so do not open it to the network as is.
+address = "127.0.0.1"
+port = 8504
+maxUploadSize = 25
+
+[client]
+# Hides the developer toolbar, such as the Deploy button.
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

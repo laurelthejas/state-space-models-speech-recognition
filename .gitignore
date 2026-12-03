@@ -1,0 +1,20 @@
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+# Weights, data and generated files stay out of git
+weights/
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.bin
+data/
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
