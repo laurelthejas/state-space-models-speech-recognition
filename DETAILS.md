@@ -8,7 +8,7 @@ This page explains the models in `keyword_spotting.ipynb` and `speech_to_text.ip
 recording → spectrogram → neural network of SSM layers → scores → word or text
 ```
 
-1. 🎛️ **Sound becomes a picture.** The recording is turned into a spectrogram: 100 snapshots per second, each showing how much energy the sound has at each pitch. Different speech sounds leave different patterns, much like fingerprints.
+1. 🔊 **Sound becomes a picture.** The recording is turned into a spectrogram: 100 snapshots per second, each showing how much energy the sound has at each pitch. Different speech sounds leave different patterns, much like fingerprints.
 2. 🔁 **SSM layers read the picture in order.** The neural network is a stack of layers, each holding numbers learned in training. Its core layers are state space models: they move through the snapshots one by one and keep a running summary, the state, of what they have heard so far. Reading forward and backward lets every moment use what comes before and after it.
 3. 🎚️ **Mamba chooses what to remember.** S4D updates its summary the same way at every step. The Mamba-2-style SSM decides at each step, from the sound itself, how much to keep and how much to take in, so it can hold on through a pause and react at the start of a new sound.
 4. 🏁 **Scores become an answer.** For keyword spotting, the network gives one score per word for the whole second, and the highest score wins. For speech to text, it gives a score for every letter at every 40 ms step, and the most likely letters, joined together, become the text.
@@ -16,7 +16,7 @@ recording → spectrogram → neural network of SSM layers → scores → word o
 
 The sections below follow the same five steps, then cover how the results are measured, the app and the scope.
 
-## 🎛️ Step 1: Sound becomes a picture
+## 🔊 Step 1: Sound becomes a picture
 
 Both tasks start from a log-mel spectrogram, a picture of how much energy the sound has at each pitch over time:
 
