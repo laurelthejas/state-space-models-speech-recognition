@@ -88,7 +88,7 @@ with language model:  the music came nearer and he recalled the words the words 
 
 It can also choose a likely word that is wrong: *stew* became *stool* in one recording.
 
-**In everyday use:** the test recordings are clean and carefully read, so these are best-case figures. Keyword spotting works well when words are spoken clearly with short pauses. Speech to text on a laptop microphone gives readable but misspelled text: a quick *good morning everyone* came out as *s good moning yevreryon* without the language model. The language model fixes many such misspellings, but sounds that were misheard still come out wrong.
+**In everyday use:** the test recordings are clean and carefully read, so these are best-case figures. Keyword spotting works well when words are spoken clearly with short pauses. Speech to text on a laptop microphone gives readable but misspelled text: a quick *good morning everyone* came out as *s good moning yevreryon* without the language model. The language model fixes many such misspellings, but sounds that were misheard still come out wrong. It learned from public-domain books, so it knows written English better than everyday conversation, and it can split running speech in the wrong place: *good morning, have a nice day* came out as *good morning are an ice day*, because *a nice* and *an ice* sound the same.
 
 ## 🎯 Scope and limitations
 
