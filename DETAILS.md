@@ -11,7 +11,7 @@ recording → spectrogram → neural network of SSM layers → scores → word o
 1. 🔊 **Sound becomes a picture.** The recording is turned into a spectrogram: 100 snapshots per second, each showing how much energy the sound has at each pitch. Different speech sounds leave different patterns, much like fingerprints.
 2. 🔁 **SSM layers read the picture in order.** The neural network is a stack of layers, each holding numbers learned in training. Its core layers are state space models: they move through the snapshots one by one and keep a running summary, the state, of what they have heard so far. Reading forward and backward lets every moment use what comes before and after it.
 3. 🎚️ **Mamba chooses what to remember.** S4D updates its summary the same way at every step. The Mamba-2-style SSM decides at each step, from the sound itself, how much to keep and how much to take in, so it can hold on through a pause and react at the start of a new sound.
-4. 🏁 **Scores become an answer.** For keyword spotting, the network gives one score per word for the whole second, and the highest score wins. For speech to text, it gives a score for every letter at every 40 ms step, and the most likely letters, joined together, become the text.
+4. 🏁 **Scores become an answer.** For keyword spotting, the network gives one score per word for the whole second, and the highest score wins. For speech to text, it gives a score for every letter at every 40 ms step, and the most likely letters, joined together, become the text. A separate language model, trained on English text, helps choose between similar-sounding spellings.
 5. 📚 **The network learns from examples.** Nobody writes rules for which sound is which letter. Training shows the network tens of thousands of recordings with their correct answers, and after each batch adjusts its numbers slightly so the correct answer becomes more likely. Over many passes through the data, it learns which sound patterns belong to which words and letters.
 
 The sections below follow the same five steps, then cover how the results are measured, the app and the scope.
@@ -99,6 +99,19 @@ result:  hello
 
 The blank between the two *l*s keeps them apart, so *hello* does not collapse to *helo*.
 
+**Speech to text with the language model.** Taking the most likely letter at each step often spells by ear. The language model helps choose a better text:
+
+- 📖 **What it is:** a second Mamba-2-style network (3.34M parameters) that reads text one character at a time and predicts the next one. It has learned spelling and common word patterns from English books; it never hears the recording.
+- 🔍 **Beam search:** instead of one letter per step, the decoder keeps the 16 most likely transcriptions so far. At each step it extends them with the letters the speech model heard, and ranks them by two scores added together: how well the text matches the sound, and how likely the language model finds the text. A weight sets how much the language model counts, and a small bonus per letter stops it from preferring short transcriptions. Both were chosen on 200 dev-clean recordings.
+- ⚡ **Why an SSM suits this:** extending a transcription by one letter only updates the language model's fixed-size state, one quick step, instead of rereading the whole text. The notebook decodes 64 recordings together, so each language-model step on the GPU serves all of them.
+
+```
+speech model alone:   the musitc came near and he recalled the words the words of shellys fragment …
+with language model:  the music came nearer and he recalled the words the words of shelley's fragment …
+```
+
+✅ Checked in testing: the language model's step-by-step mode gives the same predictions as reading a whole sentence at once (largest difference 2 × 10⁻⁶), and decoding many recordings together gives exactly the same text as decoding them one by one.
+
 ## 📚 Step 5: The network learns from examples
 
 Training repeats one cycle: the network answers a batch of recordings, its answers are compared with the correct ones, and all its numbers are adjusted slightly so that the correct answers become more likely. One pass over all the training recordings is an epoch. The learning rate, the size of each adjustment, rises at first and then falls over the run. After every epoch the model is checked on validation recordings, which are never used for training, and the epoch that does best there is kept.
@@ -131,9 +144,15 @@ No speaker appears in more than one part; the notebook checks this before traini
 
 **Memory.** 100 hours of audio would need about 11.6 GB of memory as raw sound, more than a free Colab runtime has. The notebook keeps only the spectrograms, stored compactly as 16-bit numbers: 6.4 GB, moved to the GPU one batch at a time.
 
+### The language model
+
+**Data.** The [LibriSpeech language-model text](https://www.openslr.org/11) (public domain): 40,418,261 sentences from public-domain books, prepared by the LibriSpeech authors without the books used for testing. The file is sorted alphabetically, so the notebook keeps every 14th sentence, an evenly spread sample of 2,887,010 sentences (305M characters). 8 sentences that also appear in the dev-clean or test-clean transcripts are removed, so the results are not helped by text the model has already seen.
+
+**Training.** Instead of a set number of epochs, training runs for a fixed 45 minutes on the T4 GPU: 3,687 steps, each reading 64 windows of 512 characters, 121M characters in all. Its error is measured in bits per character, roughly how many yes-or-no guesses it needs on average to name the next character. Guessing blindly among the 29 symbols would take about 4.9; the model went from 1.91 after 3 minutes to 1.63 at the end. Asked to continue *she opened the*, it wrote *she opened the sky with a steady shrill breath of perfection*: English words and rhythm, without much sense, which is all spelling correction needs.
+
 ### Saving progress
 
-Both notebooks save everything needed to continue after every epoch: the model, the optimizer, the learning-rate schedule and, for keyword spotting, the state of the random number generators. The file goes to Google Drive when it is connected. After a disconnect, *Run all* loads the data again and continues after the last finished epoch. A resumed run gives the same results as an uninterrupted one; this was checked by stopping a short run partway and comparing it with an uninterrupted run.
+All three notebooks save their progress regularly, to Google Drive when it is connected: the two speech notebooks after every epoch, the language-model notebook every 3 minutes. Each save holds everything needed to continue: the model, the optimizer, the learning-rate schedule and, for keyword spotting, the state of the random number generators. After a disconnect, *Run all* loads the data again and continues where training stopped. For the speech notebooks, a resumed run gives the same results as an uninterrupted one; this was checked by stopping a short run partway and comparing it with an uninterrupted run.
 
 ## 📏 How the results are measured
 
@@ -150,7 +169,7 @@ Both test sets contain clean, carefully spoken recordings, so these results are 
 The app (`app.py`) loads the trained models from `weights/` and runs them on your computer. It is reachable only from your own computer (address 127.0.0.1); recordings are not sent anywhere.
 
 - 🎙️ **Keyword spotting.** The models were trained on one-second recordings with one word each. The app finds the words in a longer recording by its pauses: it measures the loudness every 10 milliseconds, treats anything clearly above the background as speech, and joins gaps shorter than 0.2 seconds, because a word such as *seven* dips briefly in the middle. It then cuts one second around each word and asks both models about each. If it finds no clear pauses, it uses the loudest second.
-- 📝 **Speech to text.** The model transcribes up to 30 seconds of audio at once.
+- 📝 **Speech to text.** The model transcribes up to 30 seconds of audio at once. A switch turns the language model on or off; with it, a 10-second recording takes under 4 seconds on a laptop.
 
 ![The app's speech-to-text tab with an uploaded recording and its transcription](assets/app_speech_to_text.png)
 
@@ -158,4 +177,4 @@ The app (`app.py`) loads the trained models from `weights/` and runs them on you
 
 ## 🎯 Scope
 
-These models are a from-scratch study of state space models for speech, trained in under four hours on one free GPU, rather than a general-purpose speech recognizer trained at large scale. The README's [Scope and limitations](README.md#-scope-and-limitations) section explains the choices behind that scope and how it compares with large-scale systems such as Whisper.
+These models are a from-scratch study of state space models for speech, trained in under five hours on one free GPU, rather than a general-purpose speech recognizer trained at large scale. The README's [Scope and limitations](README.md#-scope-and-limitations) section explains the choices behind that scope and how it compares with large-scale systems such as Whisper.

@@ -10,6 +10,7 @@ import torch
 from safetensors.torch import load_file
 from scipy.io import wavfile
 
+import ssm_language_model as L
 import ssm_speech as S
 
 ROOT = Path(__file__).parent
@@ -25,6 +26,7 @@ KEYWORD_PT, STT_PT = WEIGHTS / "keyword_ssm.pt", WEIGHTS / "speech_to_text_ssm.p
 HUB_CONFIG = WEIGHTS / "config.json"
 KEYWORD_HUB = [WEIGHTS / "keyword_s4d.safetensors", WEIGHTS / "keyword_mamba2.safetensors", HUB_CONFIG]
 STT_HUB = [WEIGHTS / "speech_to_text.safetensors", HUB_CONFIG]
+LM_PT, LM_HUB = WEIGHTS / "ssm_language_model.pt", [WEIGHTS / "language_model.safetensors", HUB_CONFIG]
 
 
 def keyword_source():
@@ -68,6 +70,28 @@ def load_stt_model(source):
     model = S.SpeechToTextSSM(**config).to(DEVICE)
     model.load_state_dict(state)
     return model.eval(), results
+
+
+def lm_source():
+    if LM_PT.exists():
+        return "pt"
+    if all(p.exists() for p in LM_HUB) and "language_model" in json.loads(HUB_CONFIG.read_text(encoding="utf-8")):
+        return "hub"
+    return None
+
+
+@st.cache_resource(show_spinner="Loading the language model...")
+def load_language_model(source):
+    """The character-level language model and its decoding settings (alpha, beta, beam) chosen in the notebook."""
+    if source == "pt":
+        ckpt = torch.load(LM_PT, map_location=DEVICE, weights_only=True)
+        config, state, decoding = ckpt["config"], ckpt["model"], ckpt["decoding"]
+    else:
+        hub = json.loads(HUB_CONFIG.read_text(encoding="utf-8"))["language_model"]
+        config, state, decoding = hub["config"], load_file(WEIGHTS / hub["file"]), hub["decoding"]
+    lm = L.SSMLanguageModel(**config).to(DEVICE)
+    lm.load_state_dict(state)
+    return lm.eval(), decoding
 
 
 def read_wav(data):
@@ -208,6 +232,11 @@ else:
         st.warning(f"Trained speech-to-text model not found in `{WEIGHTS.name}/`. See the README for how to add it.")
         st.stop()
     model, results = load_stt_model(stt_source())
+    language_model = load_language_model(lm_source()) if lm_source() else None
+    use_lm = language_model is not None and language_model[1]["alpha"] > 0 and st.toggle(
+        "Correct spelling with the language model", value=True,
+        help="Beam search that also asks the character-level language model which text is likely. Slower, "
+             "usually fewer misspelled words.")
     data, path = choose_audio("stt", "speech_")
     if data:
         wave = read_wav(data)
@@ -217,7 +246,11 @@ else:
             wave = wave[:30 * S.SAMPLE_RATE]
         with torch.no_grad(), st.spinner("Transcribing..."):
             log_probs, lengths = model(torch.from_numpy(wave)[None].to(DEVICE))
-        text = S.ctc_greedy_decode(log_probs, lengths)[0]
+            if use_lm:
+                lm, decoding = language_model
+                text = L.ctc_beam_search(log_probs[0, :lengths[0]], lm, **decoding)
+            else:
+                text = S.ctc_greedy_decode(log_probs, lengths)[0]
         st.subheader("Transcription")
         st.code(text or "(nothing recognized)", language=None)
         reference = path.with_suffix(".txt") if path else None
