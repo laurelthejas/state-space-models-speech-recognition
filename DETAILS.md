@@ -2,7 +2,7 @@
 
 This page explains the models in `keyword_spotting.ipynb` and `speech_to_text.ipynb`, how they are trained and how the results are measured. For setup steps, see the [README](README.md).
 
-## 🧭 The big picture
+## 🧭 Overview
 
 ```
 recording → spectrogram → neural network of SSM layers → scores → word or text
@@ -106,8 +106,8 @@ The blank between the two *l*s keeps them apart, so *hello* does not collapse to
 - ⚡ **Why an SSM suits this:** extending a transcription by one letter only updates the language model's fixed-size state, one quick step, instead of rereading the whole text. The notebook decodes 64 recordings together, so each language-model step on the GPU serves all of them.
 
 ```
-speech model alone:   the musitc came near and he recalled the words the words of shellys fragment …
-with language model:  the music came nearer and he recalled the words the words of shelley's fragment …
+speech model alone:   after early night fall the yellow lamps would light hp here and there …
+with language model:  after early nightfall the yellow lamps would light up here and there …
 ```
 
 ✅ Checked in testing: the language model's step-by-step mode gives the same predictions as reading a whole sentence at once (largest difference 2 × 10⁻⁶), and decoding many recordings together gives exactly the same text as decoding them one by one.
