@@ -4,9 +4,7 @@ This page explains the models in `keyword_spotting.ipynb` and `speech_to_text.ip
 
 ## 🧭 Overview
 
-```
-recording → spectrogram → neural network of SSM layers → scores → word or text
-```
+![Inference: the recording becomes a spectrogram (step 1), SSM layers read it in order (steps 2 and 3), and scores become a word or text, with an SSM language model fixing the spelling (step 4). Training: the model predicts scores, the loss compares them with the labels, and its weights are adjusted by a small step, over many epochs (step 5).](assets/ssm_inside.svg)
 
 1. 🔊 **Sound becomes a picture.** The recording is turned into a spectrogram: 100 snapshots per second, each showing how much energy the sound has at each pitch. Different speech sounds leave different patterns, much like fingerprints.
 2. 🔁 **SSM layers read the picture in order.** The neural network is a stack of layers, each holding numbers learned in training. Its core layers are state space models: they move through the snapshots one by one and keep a running summary, the state, of what they have heard so far. Reading forward and backward lets every moment use what comes before and after it.
@@ -150,6 +148,16 @@ No speaker appears in more than one part; the notebook checks this before traini
 
 **Training.** Instead of a set number of epochs, training runs for a fixed 45 minutes on the T4 GPU: 3,687 steps, each reading 64 windows of 512 characters, 121M characters in all. Its error is measured in bits per character, roughly how many yes-or-no guesses it needs on average to name the next character. Guessing blindly among the 29 symbols would take about 4.9; the model went from 1.91 after 3 minutes to 1.63 at the end. Asked to continue *she opened the*, it wrote *she opened the sky with a steady shrill breath of perfection*: English words and rhythm, without much sense, which is all spelling correction needs.
 
+### The loss curves
+
+![Keyword spotting: training loss falls from 3.074 to 0.932 for S4D and from 2.916 to 0.875 for the Mamba-2-style model over 25 epochs. Speech to text: CTC loss falls from 1.798 to 0.282 over 15 epochs. Language model: validation bits per character fall from 1.912 after 3 minutes to 1.626 after 45 minutes.](assets/loss_curves.svg)
+
+The loss is the error the network makes, measured during training. Lower means its scores favor the right answers more strongly. Each chart has its own scale.
+
+- 🔑 **Keyword spotting:** both models drop fast in the first five epochs, then improve slowly. The Mamba-2-style model is slightly lower at every epoch (0.875 against 0.932 at the end). The loss levels off near 0.9 rather than 0 partly because of label smoothing: the training targets put about 90% on the right word and spread the rest over all 35, which keeps the model from becoming overconfident.
+- 📝 **Speech to text:** the CTC loss falls from 1.798 to 0.282 and is still falling slowly at epoch 15.
+- 💬 **Language model:** this curve uses validation text it never trains on, in bits per character (see above). It falls from 1.912 to 1.626 and flattens toward the end of the 45 minutes.
+
 ### Saving progress
 
 All three notebooks save their progress regularly, to Google Drive when it is connected: the two speech notebooks after every epoch, the language-model notebook every 3 minutes. Each save holds everything needed to continue: the model, the optimizer, the learning-rate schedule and, for keyword spotting, the state of the random number generators. After a disconnect, *Run all* loads the data again and continues where training stopped. For the speech notebooks, a resumed run gives the same results as an uninterrupted one; this was checked by stopping a short run partway and comparing it with an uninterrupted run.
@@ -170,6 +178,7 @@ The app (`app.py`) loads the trained models from `weights/` and runs them on you
 
 - 🎙️ **Keyword spotting.** The models were trained on one-second recordings with one word each. The app finds the words in a longer recording by its pauses: it measures the loudness every 10 milliseconds, treats anything clearly above the background as speech, and joins gaps shorter than 0.2 seconds, because a word such as *seven* dips briefly in the middle. It then cuts one second around each word and asks both models about each. If it finds no clear pauses, it uses the loudest second.
 - 📝 **Speech to text.** The model transcribes up to 30 seconds of audio at once. A switch turns the language model on or off; with it, a 10-second recording takes under 4 seconds on a laptop.
+- 🎲 **No seed.** Nothing in the app is random: the models, the word finder and the beam search give the same result for the same recording every time.
 
 ![The app's speech-to-text tab with an uploaded recording and its transcription](assets/app_speech_to_text.png)
 

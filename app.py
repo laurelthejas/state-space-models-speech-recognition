@@ -19,6 +19,23 @@ SAMPLES = Path(os.environ.get("SAMPLES", ROOT / "test" / "audio"))
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 KWS, STT = "🎙️ Keyword spotting", "📝 Speech to text"
 NAMES = {"s4d": "S4D", "mamba2": "Mamba-2-style SSM"}
+MAX_SECONDS = 30                                   # both tabs use at most the first 30 seconds of a recording
+LOWEST_RATE, HIGHEST_RATE = 8_000, 96_000          # sample rates the app accepts, in Hz
+
+
+class AudioError(ValueError):
+    """A recording the app cannot use; its message is shown on the page."""
+
+
+class ModelMismatch(ValueError):
+    """Weights trained with a different word list or alphabet than ssm_speech.py; its message is shown on the page."""
+
+
+def check_matches(saved, expected, what):
+    # The models answer with positions in a list, so a different list would give wrong words without any error.
+    if list(saved) != list(expected):
+        raise ModelMismatch(f"The weights in `{WEIGHTS.name}/` were trained with a different {what} than "
+                            "ssm_speech.py, so their answers would be wrong.")
 
 # The models load from either format in weights/: the .pt checkpoints the notebooks save, or the .safetensors
 # files and config.json published on Hugging Face.
@@ -42,11 +59,12 @@ def load_keyword_models(source):
     models, results = {}, {}
     if source == "pt":
         ckpt = torch.load(KEYWORD_PT, map_location=DEVICE, weights_only=True)
+        check_matches(ckpt["keywords"], S.KEYWORDS, "word list")
         configs, states, results = ckpt["configs"], ckpt["models"], ckpt.get("results", {})
         configs = {kind: {"kind": kind, **c} for kind, c in configs.items()}
     else:
         hub = json.loads(HUB_CONFIG.read_text(encoding="utf-8"))["keyword_spotting"]
-        assert hub["keywords"] == S.KEYWORDS, "config.json lists different words than ssm_speech.py"
+        check_matches(hub["keywords"], S.KEYWORDS, "word list")
         configs = {kind: m["config"] for kind, m in hub["models"].items()}
         states = {kind: load_file(WEIGHTS / m["file"]) for kind, m in hub["models"].items()}
         results = {kind: {"test_acc": m["test_accuracy"], "params": m["parameters"]} for kind, m in hub["models"].items()}
@@ -61,10 +79,11 @@ def load_keyword_models(source):
 def load_stt_model(source):
     if source == "pt":
         ckpt = torch.load(STT_PT, map_location=DEVICE, weights_only=True)
+        check_matches(ckpt["alphabet"], S.ALPHABET, "alphabet")
         config, state, results = ckpt["config"], ckpt["model"], ckpt.get("results", {})
     else:
         hub = json.loads(HUB_CONFIG.read_text(encoding="utf-8"))["speech_to_text"]
-        assert hub["alphabet"] == S.ALPHABET, "config.json uses a different alphabet than ssm_speech.py"
+        check_matches(hub["alphabet"], S.ALPHABET, "alphabet")
         config, state = hub["config"], load_file(WEIGHTS / hub["file"])
         results = {"test_cer": hub["test_cer"], "test_wer": hub["test_wer"]}
     model = S.SpeechToTextSSM(**config).to(DEVICE)
@@ -82,21 +101,35 @@ def lm_source():
 
 @st.cache_resource(show_spinner="Loading the language model...")
 def load_language_model(source):
-    """The character-level language model and its decoding settings (alpha, beta, beam) chosen in the notebook."""
+    """The character-level language model, its decoding settings (alpha, beta, beam) chosen in the notebook, and the
+    test-clean character and word error rates with it (None if the weights do not include them)."""
+    with_lm = "beam search with the language model"
     if source == "pt":
         ckpt = torch.load(LM_PT, map_location=DEVICE, weights_only=True)
         config, state, decoding = ckpt["config"], ckpt["model"], ckpt["decoding"]
+        score = ckpt.get("results", {}).get("test_cer_wer", {}).get(with_lm)
     else:
         hub = json.loads(HUB_CONFIG.read_text(encoding="utf-8"))["language_model"]
         config, state, decoding = hub["config"], load_file(WEIGHTS / hub["file"]), hub["decoding"]
+        score = hub.get("test_clean", {}).get(with_lm)
+        score = (score["cer"], score["wer"]) if score else None
     lm = L.SSMLanguageModel(**config).to(DEVICE)
     lm.load_state_dict(state)
-    return lm.eval(), decoding
+    return lm.eval(), decoding, score
 
 
 def read_wav(data):
-    """WAV bytes -> mono float waveform at 16 kHz."""
-    rate, wave = wavfile.read(io.BytesIO(data))
+    """WAV bytes -> (mono float waveform at 16 kHz, whether it was cut to MAX_SECONDS). The cut happens before the
+    conversion to 16 kHz, so a long file, or one that states an odd sample rate, costs no more than 30 seconds."""
+    try:
+        rate, wave = wavfile.read(io.BytesIO(data))
+    except Exception:                               # the reader raises several kinds of error for a damaged file
+        raise AudioError("This file could not be read as a WAV file.") from None
+    if not LOWEST_RATE <= rate <= HIGHEST_RATE:
+        raise AudioError(f"This file states a sample rate of {rate:,} Hz; the app accepts "
+                         f"{LOWEST_RATE:,} to {HIGHEST_RATE:,} Hz.")
+    cut = len(wave) > MAX_SECONDS * rate
+    wave = wave[:MAX_SECONDS * rate]
     if wave.dtype.kind == "i":
         wave = wave.astype(np.float32) / np.iinfo(wave.dtype).max
     elif wave.dtype.kind == "u":
@@ -104,14 +137,29 @@ def read_wav(data):
     wave = wave.astype(np.float32)
     if wave.ndim == 2:
         wave = wave.mean(axis=1)
-    return np.clip(S.resample(wave, rate), -1, 1)
+    return np.clip(S.resample(wave, rate), -1, 1), cut
+
+
+def read_or_stop(data):
+    # Reads the recording, or explains on the page why it cannot be used and ends this run of the page.
+    try:
+        wave, cut = read_wav(data)
+    except AudioError as error:
+        st.error(str(error))
+        st.stop()
+    st.audio(data)
+    if cut:
+        st.info(f"Only the first {MAX_SECONDS} seconds are used.")
+    return wave
 
 
 def loudest_second(wave):
     """The one-second window with the most energy; shorter recordings are padded with silence."""
     if len(wave) <= S.SAMPLE_RATE:
         return np.pad(wave, (0, S.SAMPLE_RATE - len(wave)))
-    energy = np.convolve(wave ** 2, np.ones(S.SAMPLE_RATE), mode="valid")
+    # Energy of every one-second window from a running sum: one pass over the recording, however long it is.
+    total = np.concatenate(([0.0], np.cumsum(wave.astype(np.float64) ** 2)))
+    energy = total[S.SAMPLE_RATE:] - total[:-S.SAMPLE_RATE]
     start = int(energy[::160].argmax()) * 160
     return wave[start:start + S.SAMPLE_RATE]
 
@@ -195,11 +243,14 @@ if capability == KWS:
     if not keyword_source():
         st.warning(f"Trained keyword models not found in `{WEIGHTS.name}/`. See the README for how to add them.")
         st.stop()
-    models, results = load_keyword_models(keyword_source())
+    try:
+        models, results = load_keyword_models(keyword_source())
+    except ModelMismatch as error:
+        st.error(str(error))
+        st.stop()
     data, _ = choose_audio("kws", "keyword_")
     if data:
-        wave = read_wav(data)
-        st.audio(data)
+        wave = read_or_stop(data)
         words = split_words(wave)
         if words:
             windows = [word_window(wave, start, end) for start, end in words]
@@ -231,7 +282,11 @@ else:
     if not stt_source():
         st.warning(f"Trained speech-to-text model not found in `{WEIGHTS.name}/`. See the README for how to add it.")
         st.stop()
-    model, results = load_stt_model(stt_source())
+    try:
+        model, results = load_stt_model(stt_source())
+    except ModelMismatch as error:
+        st.error(str(error))
+        st.stop()
     language_model = load_language_model(lm_source()) if lm_source() else None
     use_lm = language_model is not None and language_model[1]["alpha"] > 0 and st.toggle(
         "Correct spelling with the language model", value=True,
@@ -239,15 +294,14 @@ else:
              "usually fewer misspelled words.")
     data, path = choose_audio("stt", "speech_")
     if data:
-        wave = read_wav(data)
-        st.audio(data)
-        if len(wave) > 30 * S.SAMPLE_RATE:
-            st.info("Only the first 30 seconds are transcribed.")
-            wave = wave[:30 * S.SAMPLE_RATE]
+        wave = read_or_stop(data)
+        if len(wave) < S.SAMPLE_RATE // 10:                # the spectrogram needs a little audio to work on
+            st.warning("The recording is too short: under 0.1 seconds.")
+            st.stop()
         with torch.no_grad(), st.spinner("Transcribing..."):
             log_probs, lengths = model(torch.from_numpy(wave)[None].to(DEVICE))
             if use_lm:
-                lm, decoding = language_model
+                lm, decoding, _ = language_model
                 text = L.ctc_beam_search(log_probs[0, :lengths[0]], lm, **decoding)
             else:
                 text = S.ctc_greedy_decode(log_probs, lengths)[0]
@@ -259,6 +313,11 @@ else:
             cer, wer = S.error_rates([text], [truth])
             st.caption(f"Reference: {truth}")
             st.caption(f"Character error rate {cer:.1%}, word error rate {wer:.1%} for this clip.")
-        if results:
-            st.caption(f"On LibriSpeech test-clean (speakers not heard in training): character error rate {results['test_cer']:.1%}, "
-                       f"word error rate {results['test_wer']:.1%}.")
+        # The test score of the decoding just used: with the language model when the switch is on.
+        score = language_model[2] if use_lm else None
+        if score is None and results:
+            score = results["test_cer"], results["test_wer"]
+        if score:
+            st.caption(f"On LibriSpeech test-clean (speakers not heard in training): character error rate "
+                       f"{score[0]:.1%}, word error rate {score[1]:.1%}"
+                       f"{' with the language model' if use_lm and language_model[2] else ''}.")

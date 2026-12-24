@@ -20,6 +20,10 @@ Results are on speakers not heard in training: 11,005 Speech Commands and 2,620 
 
 The speech model writes letters from sound alone, so it often spells by ear: *fervant* for *fervent*. The language model has read 121 million characters of public-domain books and knows which spellings and word sequences are likely in English. While decoding, the app keeps the 16 most likely transcriptions and ranks them by both what was heard and how likely the text is, so *the musitc came near* becomes *the music came nearer*. It removes about half of the word errors.
 
+How a recording becomes an answer:
+
+![The recording becomes a spectrogram, and the SSM layers read it in order. For keyword spotting they give one score for each of 35 words, and the highest wins. For speech to text they give letter scores every 40 ms, and beam search turns them into text, helped by a separate SSM language model that rates each spelling.](assets/ssm_flow.svg)
+
 📘 [DETAILS.md](DETAILS.md) explains how everything works, step by step. 🤗 The trained models are on [Hugging Face](https://huggingface.co/laurelthejas/state-space-models-speech-recognition).
 
 ## 🖥️ Try the app
@@ -127,7 +131,7 @@ For dependable transcription in real applications, an established system such as
 | 🧩&nbsp;`ssm_language_model.py` | The language model and the beam search that uses it |
 | 📦&nbsp;`requirements.txt` | The libraries the app needs |
 | 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from your own computer |
-| 🖼️&nbsp;`assets/` | A screenshot of the app for DETAILS.md |
+| 🖼️&nbsp;`assets/` | Two diagrams of how the models work, the loss curves, and a screenshot of the app for DETAILS.md |
 
 The datasets and the language-model text are downloaded at run time, and the trained models are on Hugging Face, so none of them is stored in this repository.
 
