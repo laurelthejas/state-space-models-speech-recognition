@@ -28,10 +28,10 @@ How a recording becomes an answer:
 
 ## 🖥️ Try the app
 
-The app runs the trained models on your own computer; no GPU is needed. Record with your microphone or upload a WAV file.
+The app runs the trained models locally; no GPU is needed. Record with a microphone or upload a WAV file.
 
 - 🎙️ **Keyword spotting:** say one or more of the 35 words with a short pause between them. Both models answer for each word.
-- 📝 **Speech to text:** transcribes up to 30 seconds of English speech. A switch turns the language model on or off, so you can compare the two.
+- 📝 **Speech to text:** transcribes up to 30 seconds of English speech. A switch turns the language model on or off, so the two can be compared.
 
 ```
 git clone https://github.com/laurelthejas/state-space-models-speech-recognition.git
@@ -43,7 +43,7 @@ hf download laurelthejas/state-space-models-speech-recognition keyword_s4d.safet
 streamlit run app.py
 ```
 
-Then open http://127.0.0.1:8504 in a browser such as Edge or Chrome, and allow microphone access when asked. Editor previews, such as the one in VS Code, cannot use the microphone. Models you train yourself also work: put `keyword_ssm.pt`, `speech_to_text_ssm.pt` and `ssm_language_model.pt` in `weights/`.
+Then open http://127.0.0.1:8504 in a browser such as Edge or Chrome, and allow microphone access when asked. Editor previews, such as the one in VS Code, cannot use the microphone. Newly trained models also work: put `keyword_ssm.pt`, `speech_to_text_ssm.pt` and `ssm_language_model.pt` in `weights/`.
 
 The 35 words are the digits *zero* to *nine*, the commands *yes*, *no*, *up*, *down*, *left*, *right*, *on*, *off*, *stop*, *go*, *forward*, *backward*, *follow* and *learn*, and 11 other words such as *bed*, *bird*, *cat*, *dog*, *happy*, *house*, *tree*, *visual* and *wow*.
 
@@ -107,7 +107,7 @@ The models are deliberately compact, not general-purpose recognizers trained at 
 | ✍️ Spelling | Letter by letter, corrected by a language model trained on 121M characters | A language model trained on far more text |
 | 🔤 Output | Lowercase letters | Punctuation, capital letters and numbers |
 | 🎙️ Other words | Keyword models always pick one of the 35 words | Wake-word systems reject other words and noise |
-| ⏱️ Timing | Answers after the recording ends | Many transcribe while you speak |
+| ⏱️ Timing | Answers after the recording ends | Many transcribe during speech |
 
 These follow from deliberate choices:
 
@@ -130,8 +130,8 @@ For dependable transcription in real applications, an established system such as
 | 🧩&nbsp;`ssm_speech.py` | The models, audio features and error rates, shared by the notebooks and the app |
 | 🧩&nbsp;`ssm_language_model.py` | The language model and the beam search that uses it |
 | 📦&nbsp;`requirements.txt` | The libraries the app needs |
-| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from your own computer |
-| 🖼️&nbsp;`assets/` | Two diagrams of how the models work, the loss curves, and a screenshot of the app for DETAILS.md |
+| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from the computer it runs on |
+| 🖼️&nbsp;`assets/` | Two diagrams of how the models work, the loss curves, and two screenshots of the app for DETAILS.md |
 
 The datasets and the language-model text are downloaded at run time, and the trained models are on Hugging Face, so none of them is stored in this repository.
 

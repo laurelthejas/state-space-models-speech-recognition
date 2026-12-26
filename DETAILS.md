@@ -172,11 +172,27 @@ For example, if the correct text is *the cat sat* and the model writes *the cad 
 
 Both test sets contain clean, carefully spoken recordings, so these results are best-case figures. Recordings made with a laptop microphone, casual speech and accents unlike those in the training data produce more errors; the README gives an example.
 
+### Keyword spotting and speech to text side by side
+
+| | 🎙️ Keyword spotting | 📝 Speech to text |
+|---|---|---|
+| 🎯 Task | Recognizes which of 35 words was said | Writes out any English speech as text |
+| ⏱️ Input | One second per word; the app cuts longer recordings at the pauses | Up to 30 seconds at once |
+| 🔊 Sound picture | 40 frequency bands, one step every 10 ms | 80 frequency bands, one step every 40 ms |
+| 🏁 Output | One score per word for the whole second | Every 40 ms, a score for each of 28 characters (a to z, space, apostrophe) and a blank |
+| 🧠 Models | S4D (1.21M parameters) and Mamba-2-style (1.33M), compared | Mamba-2-style (6.92M), plus an optional SSM language model (3.34M) |
+| 📚 Training data | Speech Commands v0.02 | LibriSpeech, 100.7 hours from 251 speakers |
+| 📏 Test result | 95.5% (S4D) and 96.3% (Mamba-2-style) accuracy on 11,005 recordings | 5.4% CER and 13.5% WER with the language model, on 2,620 recordings |
+
 ## 🖥️ The app
 
-The app (`app.py`) loads the trained models from `weights/` and runs them on your computer. It is reachable only from your own computer (address 127.0.0.1); recordings are not sent anywhere.
+The app (`app.py`) loads the trained models from `weights/` and runs them locally. It is reachable only from the computer it runs on (address 127.0.0.1); recordings are not sent anywhere.
 
 - 🎙️ **Keyword spotting.** The models were trained on one-second recordings with one word each. The app finds the words in a longer recording by its pauses: it measures the loudness every 10 milliseconds, treats anything clearly above the background as speech, and joins gaps shorter than 0.2 seconds, because a word such as *seven* dips briefly in the middle. It then cuts one second around each word and asks both models about each. If it finds no clear pauses, it uses the loudest second.
+
+  ![The app's keyword-spotting tab: an uploaded recording of three, five and seven, and both models' answers with their scores](assets/app_keyword_spotting.png)
+
+  📷 The app on a laptop, with a 4.5-second recording of *three*, *five* and *seven* made from Speech Commands test clips by one speaker not heard in training. Both models find all three words, with scores from 86% to 92%.
 - 📝 **Speech to text.** The model transcribes up to 30 seconds of audio at once. A switch turns the language model on or off; with it, a 10-second recording takes under 4 seconds on a laptop.
 - 🎲 **No seed.** Nothing in the app is random: the models, the word finder and the beam search give the same result for the same recording every time.
 

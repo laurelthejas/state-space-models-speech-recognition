@@ -1,5 +1,5 @@
 [server]
-# Only this computer can reach the app. It has no login, so do not open it to the network as is.
+# The app is set up for use on this computer only.
 address = "127.0.0.1"
 port = 8504
 maxUploadSize = 25
